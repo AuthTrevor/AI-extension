@@ -1,73 +1,36 @@
 async function readJson(response) {
   const data = await response.json().catch(() => ({}));
-
   if (!response.ok) {
-    const message =
-      data?.error?.message ||
-      data?.error ||
-      data?.message ||
-      `Request failed with status ${response.status}`;
-
-    throw new Error(
-      typeof message === "string" ? message : JSON.stringify(message)
-    );
+    const message = data?.error?.message || data?.error || data?.message || `Request failed with status ${response.status}`;
+    throw new Error(typeof message === "string" ? message : JSON.stringify(message));
   }
-
   return data;
 }
 
 async function apiKeyFor(provider) {
   const result = await chrome.storage.local.get("apiKeys");
   const key = result.apiKeys?.[provider];
-
-  if (!key) {
-    throw new Error(`No API key saved for ${provider}.`);
-  }
-
+  if (!key) throw new Error(`No API key saved for ${provider}.`);
   return key;
 }
 
 async function callOpenAI(model, messages, apiKey) {
-  const response = await fetch("https://api.openai.com/v1/responses", {
+  const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
-    headers: {
-      "Authorization": `Bearer ${apiKey}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      model,
-      input: messages.map(({ role, content }) => ({ role, content }))
-    })
+    headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model, messages })
   });
-
   const data = await readJson(response);
-
-  const text =
-    data.output_text ||
-    data.output
-      ?.flatMap((item) => item.content || [])
-      .filter((part) => part.type === "output_text")
-      .map((part) => part.text)
-      .join("\n");
-
-  if (!text) {
-    throw new Error("OpenAI returned no text response.");
-  }
-
+  const text = data.choices?.[0]?.message?.content;
+  if (!text) throw new Error("OpenAI returned no text response.");
   return text;
 }
 
 async function callGemini(model, messages, apiKey) {
-  const url =
-    `https://generativelanguage.googleapis.com/v1beta/models/` +
-    `${encodeURIComponent(model)}:generateContent`;
-
+  const url = "https://generativelanguage.googleapis.com/v1beta/models/" + `${encodeURIComponent(model)}:generateContent`;
   const response = await fetch(url, {
     method: "POST",
-    headers: {
-      "x-goog-api-key": apiKey,
-      "Content-Type": "application/json"
-    },
+    headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
     body: JSON.stringify({
       contents: messages.map(({ role, content }) => ({
         role: role === "assistant" ? "model" : "user",
@@ -75,16 +38,9 @@ async function callGemini(model, messages, apiKey) {
       }))
     })
   });
-
   const data = await readJson(response);
-  const text = data.candidates?.[0]?.content?.parts
-    ?.map((part) => part.text || "")
-    .join("");
-
-  if (!text) {
-    throw new Error("Gemini returned no text response.");
-  }
-
+  const text = data.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("");
+  if (!text) throw new Error("Gemini returned no text response.");
   return text;
 }
 
@@ -100,70 +56,78 @@ async function callAnthropic(model, messages, apiKey) {
     body: JSON.stringify({
       model,
       max_tokens: 2048,
-      messages: messages.map(({ role, content }) => ({ role, content }))
+      system: "You are a helpful AI assistant.",
+      messages: messages.filter(({ role }) => role === "user" || role === "assistant")
     })
+  });
+  const data = await readJson(response);
+  const text = data.content?.filter((block) => block.type === "text").map((block) => block.text).join("");
+  if (!text) throw new Error("Claude returned no text response.");
+  return text;
+}
+
+async function callOllama(model, messages) {
+  const result = await chrome.storage.local.get("ollamaUrl");
+  const baseUrl = (result.ollamaUrl || "http://localhost:11434").replace(/\/$/, "");
+  const response = await fetch(`${baseUrl}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model, stream: false, messages })
+  });
+  const data = await readJson(response);
+  const text = data.message?.content;
+  if (!text) throw new Error("Ollama returned no text response.");
+  return text;
+}
+
+async function callOpenAICompatible(provider, model, messages) {
+  const defaults = {
+    lmstudio: "http://localhost:1234",
+    llamacpp: "http://localhost:8080"
+  };
+  const result = await chrome.storage.local.get(`${provider}Url`);
+  const baseUrl = (result[`${provider}Url`] || defaults[provider]).replace(/\/$/, "");
+
+  const response = await fetch(`${baseUrl}/v1/chat/completions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model, messages, stream: false })
   });
 
   const data = await readJson(response);
-  const text = data.content
-    ?.filter((block) => block.type === "text")
-    .map((block) => block.text)
-    .join("");
-
-  if (!text) {
-    throw new Error("Claude returned no text response.");
-  }
-
+  const text = data.choices?.[0]?.message?.content;
+  if (!text) throw new Error(`${provider === "lmstudio" ? "LM Studio" : "llama.cpp"} returned no text response.`);
   return text;
 }
 
 async function handleChat(message) {
   const { provider, model, messages } = message;
-
-  if (!["openai", "gemini", "anthropic"].includes(provider)) {
+  if (!["openai", "gemini", "anthropic", "ollama", "lmstudio", "llamacpp"].includes(provider)) {
     throw new Error("Unsupported provider.");
   }
-
-  if (typeof model !== "string" || !model.trim()) {
-    throw new Error("Choose a valid model ID.");
-  }
-
-  if (!Array.isArray(messages) || messages.length === 0) {
-    throw new Error("Send a message first.");
-  }
+  if (typeof model !== "string" || !model.trim()) throw new Error("Choose a valid model ID.");
+  if (!Array.isArray(messages) || messages.length === 0) throw new Error("Send a message first.");
 
   const safeMessages = messages
-    .filter(
-      (item) =>
-        ["user", "assistant"].includes(item.role) &&
-        typeof item.content === "string"
-    )
-    .map((item) => ({
-      role: item.role,
-      content: item.content
-    }));
+    .filter((item) => ["user", "assistant", "system"].includes(item.role) && typeof item.content === "string")
+    .slice(-30)
+    .map(({ role, content }) => ({ role, content: content.slice(0, 10000) }));
+
+  if (provider === "ollama") return callOllama(model, safeMessages);
+  if (provider === "lmstudio" || provider === "llamacpp") {
+    return callOpenAICompatible(provider, model, safeMessages);
+  }
 
   const apiKey = await apiKeyFor(provider);
-
-  if (provider === "openai") {
-    return callOpenAI(model, safeMessages, apiKey);
-  }
-
-  if (provider === "gemini") {
-    return callGemini(model, safeMessages, apiKey);
-  }
-
+  if (provider === "openai") return callOpenAI(model, safeMessages, apiKey);
+  if (provider === "gemini") return callGemini(model, safeMessages, apiKey);
   return callAnthropic(model, safeMessages, apiKey);
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message?.type !== "CHAT") {
-    return false;
-  }
-
+  if (message?.type !== "CHAT") return false;
   handleChat(message)
     .then((answer) => sendResponse({ ok: true, answer }))
     .catch((error) => sendResponse({ ok: false, error: error.message }));
-
   return true;
 });

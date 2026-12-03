@@ -12,7 +12,7 @@
         <header>
           <p class="eyebrow">AI EXTENSION</p>
           <h1>Start a fresh chat</h1>
-          <p class="subtext">Choose a provider and model for this session.</p>
+          <p class="subtext">Choose a cloud provider or a local Ollama model.</p>
         </header>
 
         <label for="provider">Provider</label>
@@ -20,6 +20,7 @@
           <option value="openai">OpenAI</option>
           <option value="gemini">Google Gemini</option>
           <option value="anthropic">Anthropic Claude</option>
+          <option value="ollama">Ollama (local/offline)</option>
         </select>
 
         <label for="model">Model</label>
@@ -32,7 +33,12 @@
           hidden
         >
 
-        <label for="apiKey">Provider API key</label>
+        <div id="ollamaRow" hidden>
+          <label for="ollamaUrl">Ollama server URL</label>
+          <input id="ollamaUrl" type="url" value="http://localhost:11434">
+        </div>
+
+        <label id="apiKeyLabel" for="apiKey">Provider API key</label>
         <input
           id="apiKey"
           type="password"
@@ -42,7 +48,7 @@
         >
         <p id="keyStatus" class="status" aria-live="polite"></p>
 
-        <div class="button-row">
+        <div id="keyButtons" class="button-row">
           <button id="saveKey" class="secondary" type="button">Save key</button>
           <button id="forgetKey" class="secondary danger" type="button">Forget key</button>
         </div>
@@ -50,7 +56,7 @@
         <button id="startChat" class="primary" type="button">Start new chat</button>
 
         <p class="fine-print">
-          Your key is stored in this browser profile. Chat messages are not saved.
+          Cloud keys are stored in this browser profile. Local Ollama chats stay on your configured server.
           Provider fees and usage limits may apply.
         </p>
       </section>
@@ -68,10 +74,11 @@
 
         <div id="chatLog" role="log" aria-live="polite" aria-relevant="additions"></div>
 
-        <div class="chat-actions">
-          <button id="analyzePage" class="secondary" type="button">
-            Analyze this page
-          </button>
+        <div class="chat-actions button-row">
+          <button id="analyzePage" class="secondary" type="button">Analyze page</button>
+          <button id="copyChat" class="secondary" type="button">Copy</button>
+          <button id="exportChat" class="secondary" type="button">Export</button>
+          <button id="clearChat" class="secondary danger" type="button">Clear</button>
         </div>
 
         <form id="chatForm">
