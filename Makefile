@@ -1,4 +1,3 @@
-# Validate extension sources and create a store-ready ZIP.
 
 APP_NAME := AI-extension
 DIST_DIR := dist
