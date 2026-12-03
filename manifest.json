@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "AI Extension",
-  "version": "0.1.0",
-  "description": "Start a fresh AI chat and analyze the webpage you're viewing.",
+  "version": "0.2.0",
+  "description": "Chat with cloud or local AI and analyze the webpage you're viewing.",
   "permissions": [
     "activeTab",
     "scripting",
@@ -11,7 +11,9 @@
   "host_permissions": [
     "https://api.openai.com/*",
     "https://generativelanguage.googleapis.com/*",
-    "https://api.anthropic.com/*"
+    "https://api.anthropic.com/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
   ],
   "background": {
     "service_worker": "background.js"
